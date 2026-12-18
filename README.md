@@ -1,153 +1,110 @@
-# Simulateur d'IRM : de l'aimantation à l'image
+# MRI simulator: from magnetisation to image
 
-🇫🇷 [Français](#français) · 🇬🇧 [English](#english)
+**Try the tool:** https://valentin-auger-laboratoire.github.io/portfolio/outils/irm/
 
-**Essayer l'outil :** https://valentin-auger-laboratoire.github.io/portfolio/outils/irm/
+> Teaching tool: 2D slice, uniform coil, perfect pulses, no diffusion or parallel imaging. Oedema and haematoma values are illustrative. **Not medical imaging software.**
 
-> Outil pédagogique : coupe 2D, antenne homogène, impulsions parfaites, pas de diffusion ni d'imagerie parallèle. Valeurs de l'œdème et de l'hématome illustratives. **Pas un logiciel d'imagerie médicale.**
+## The idea
+An MRI scanner does not take a picture: it **measures a radio signal** and **computes** the image. This simulator rebuilds the whole chain, in plain JavaScript with no library, with one rule: **everything displayed is computed from physics, and every computation is checked against a known result.** No artefact is drawn: they appear by themselves when a setting changes, because their cause is simulated.
 
----
-
-## Français
-
-### L'idée
-Une IRM ne prend pas de photo : elle **mesure un signal radio** et **calcule** l'image. Ce simulateur refait toute la chaîne, en JavaScript pur et sans bibliothèque, avec une règle : **chaque chose affichée est calculée par la physique, et chaque calcul est vérifié contre un résultat connu.** Aucun artefact n'est dessiné : ils apparaissent tout seuls quand on change un réglage, parce que leur cause est simulée.
-
-### La chaîne simulée
-1. **Aimantation** (équations de Bloch, résolues exactement)
-   - Une impulsion est une rotation ; entre deux impulsions, Mz revient vers M0 en T1 et Mxy décroît en T2.
-   - Le TR est répété jusqu'au **régime établi**, puis le signal est lu à chaque écho.
-   - Séquences : **écho de spin**, **écho de spin rapide** (turbo, train de 180° CPMG), **écho de gradient** « spoilé », **inversion-récupération** (FLAIR, STIR, T1 par inversion).
-   - T2* : paquets de protons répartis selon une loi de Lorentz (inhomogénéité R2') ; l'écho de spin les rephase au temps TE, l'écho de gradient non.
-2. **Espace k** (signal exact)
-   - Le patient virtuel est fait d'ellipses emboîtées. La transformée de Fourier d'une ellipse est connue exactement (fonction de Bessel J1) : chaque échantillon est le signal que mesurerait l'antenne.
-   - Pendant la lecture : décroissance T2*, fréquence propre de la graisse (−3,5 ppm, soit −224 Hz à 1,5 T).
-   - En écho de spin rapide, chaque ligne est acquise à **son** écho (TE effectif au centre).
-   - Sur-échantillonnage ×2 en lecture, comme le récepteur d'une vraie machine.
+## The simulated chain
+1. **Magnetisation** (Bloch equations, solved exactly)
+   - A pulse is a rotation; between two pulses, Mz recovers towards M0 with T1 and Mxy decays with T2.
+   - The TR is repeated until **steady state**, then the signal is read at each echo.
+   - Sequences: **spin echo**, **turbo spin echo** (train of CPMG 180° pulses), spoiled **gradient echo**, **inversion recovery** (FLAIR, STIR, T1 inversion).
+   - T2*: spin packets spread according to a Lorentzian law (inhomogeneity R2'); the spin echo rephases them at time TE, the gradient echo does not.
+2. **k-space** (exact signal)
+   - The virtual patient is made of nested ellipses. The Fourier transform of an ellipse is known exactly (Bessel function J1): each sample is the signal the coil would measure.
+   - During readout: T2* decay, fat's own frequency (−3.5 ppm, i.e. −224 Hz at 1.5 T).
+   - In turbo spin echo, each line is acquired at **its own** echo (effective TE at the centre).
+   - ×2 readout oversampling, like a real scanner's receiver.
 3. **Reconstruction**
-   - FFT 2D écrite à la main.
-   - Fourier partiel : remplissage par des zéros ou par **symétrie hermitienne**.
-   - Filtre de Hamming possible.
-4. **Bruit et temps d'examen**
-   - Bruit thermique ajouté dans l'espace k.
-   - Rapport signal sur bruit ∝ volume du voxel × √(lignes × colonnes × moyennages / bande passante).
-   - Durée = TR × lignes × moyennages / facteur turbo.
+   - Hand-written 2D FFT.
+   - Partial Fourier: zero filling or **Hermitian symmetry**.
+   - Optional Hamming filter.
+4. **Noise and scan time**
+   - Thermal noise added in k-space.
+   - Signal-to-noise ratio ∝ voxel volume × √(rows × columns × averages / bandwidth).
+   - Duration = TR × rows × averages / turbo factor.
 
-### Les artefacts, et ce qui les cause
-| Artefact | Cause simulée |
+## Artefacts, and what causes them
+| Artefact | Simulated cause |
 |---|---|
-| Repliement | champ de vue trop petit en phase (en lecture, le sur-échantillonnage l'évite) |
-| Déplacement chimique | graisse décalée de 224 / (bande passante par pixel) pixels en lecture |
-| Opposition de phase | eau et graisse en opposition à TE = 2,24 ms : liseré noir aux interfaces |
-| Mouvement | translation du patient entre deux lignes → erreur de phase → fantômes, à N·TR/période pixels pour la respiration |
-| Phénomène de Gibbs | espace k tronqué → oscillations d'environ 9 % aux bords |
-| Métal | champ d'une sphère aimantée en 1/r³ (titane, acier inoxydable) → distorsion en lecture et déphasage intravoxel, trou plus grand en écho de gradient |
+| Wrap-around | field of view too small in the phase direction (in readout, oversampling prevents it) |
+| Chemical shift | fat shifted by 224 / (bandwidth per pixel) pixels in readout |
+| Opposed phase | water and fat in opposition at TE = 2.24 ms: black outline at interfaces |
+| Motion | patient translation between two lines → phase error → ghosts, at N·TR/period pixels for breathing |
+| Gibbs ringing | truncated k-space → oscillations of about 9 % at edges |
+| Metal | field of a magnetised sphere in 1/r³ (titanium, stainless steel) → readout distortion and intravoxel dephasing, bigger hole in gradient echo |
 
-Avec du métal, le signal est intégré sur une **grille fine** : chaque petit élément est déplacé de Δf / (bande passante par pixel) pixels et garde sa phase 2π·Δf·(TE − tr). Ce moteur est vérifié contre le moteur exact.
+With metal, the signal is integrated on a **fine grid**: each small element is shifted by Δf / (bandwidth per pixel) pixels and keeps its phase 2π·Δf·(TE − tr). This engine is checked against the exact engine.
 
-### Les cinq onglets
-- **L'image** : image, espace k, patient virtuel, acquisition animée (les lignes arrivent dans l'ordre réel), tableau « mesuré sur l'image / prévu par Bloch ».
-- **L'aimantation** : les protons d'un voxel en 3D, le chronogramme de la séquence, Mz et |Mxy| sur un TR.
-- **Le contraste** : signal selon TR, TE, TI ou l'angle ; un clic change le réglage.
-- **Scanner ou IRM ?** : le même patient vu par le scanner (calculé par le [simulateur de scanner](https://github.com/Valentin-Auger-Laboratoire/scanner-tomographie)) et par l'IRM en T1, T2 et FLAIR.
-- **Vérifications** : 14 contrôles recalculés en direct dans le navigateur.
+## The five tabs
+- **The image**: image, k-space, virtual patient, animated acquisition (lines arrive in the real order), "measured on the image / predicted by Bloch" table.
+- **Magnetisation**: the protons of one voxel in 3D, the sequence timing diagram, Mz and |Mxy| over one TR.
+- **Contrast**: signal versus TR, TE, TI or flip angle; a click changes the setting.
+- **CT or MRI?**: the same patient seen by CT (computed by the [CT simulator](https://github.com/Valentin-Auger-Laboratoire/scanner-tomographie)) and by MRI in T1, T2 and FLAIR.
+- **Checks**: 14 checks recomputed live in the browser.
 
-### Valeurs des tissus à 1,5 T
-| Tissu | T1 (ms) | T2 (ms) | Densité de protons | Source |
+## Tissue values at 1.5 T
+| Tissue | T1 (ms) | T2 (ms) | Proton density | Source |
 |---|---|---|---|---|
-| Substance blanche | 884 | 72 | 0,69 | Stanisz et al., 2005 |
-| Substance grise | 1 124 | 95 | 0,80 | Stanisz et al., 2005 |
-| Muscle | 1 008 | 44 | 0,72 | Stanisz et al., 2005 |
-| Sang | 1 441 | 290 | 0,85 | Stanisz et al., 2005 |
-| Graisse sous-cutanée | 343 | 58 | 0,90 | Gold et al., 2004 |
-| Liquide céphalo-rachidien | 4 000 | 2 000 | 1,00 | valeurs usuelles |
-| Os cortical | 250 | 0,5 | 0,05 | indicatif |
-| Œdème (AVC récent) | 1 300 | 130 | 0,84 | illustratif |
-| Hématome | 950 | 50 | 0,80 | illustratif (R2' + 60 s⁻¹) |
+| White matter | 884 | 72 | 0.69 | Stanisz et al., 2005 |
+| Grey matter | 1,124 | 95 | 0.80 | Stanisz et al., 2005 |
+| Muscle | 1,008 | 44 | 0.72 | Stanisz et al., 2005 |
+| Blood | 1,441 | 290 | 0.85 | Stanisz et al., 2005 |
+| Subcutaneous fat | 343 | 58 | 0.90 | Gold et al., 2004 |
+| Cerebrospinal fluid | 4,000 | 2,000 | 1.00 | usual values |
+| Cortical bone | 250 | 0.5 | 0.05 | indicative |
+| Oedema (recent stroke) | 1,300 | 130 | 0.84 | illustrative |
+| Haematoma | 950 | 50 | 0.80 | illustrative (R2' + 60 s⁻¹) |
 
-Les densités de protons sont des valeurs relatives usuelles.
+Proton densities are usual relative values.
 
-### Fichiers
-| Fichier | Rôle |
+## Files
+| File | Role |
 |---|---|
-| `irm.js` | Moteur : tissus, patients virtuels, Bloch, ensemble d'isochromats, FFT, Bessel, transformée des ellipses, acquisition (moteur exact et moteur sur grille), reconstruction, mesures (testable avec Node) |
-| `index.html` | Interface bilingue FR / EN ; les calculs tournent dans un Web Worker |
-| `scanner.js` | Copie du moteur du [simulateur de scanner](https://github.com/Valentin-Auger-Laboratoire/scanner-tomographie), pour l'onglet « Scanner ou IRM ? » |
+| `irm.js` | Engine: tissues, virtual patients, Bloch, isochromat ensemble, FFT, Bessel, ellipse transform, acquisition (exact engine and grid engine), reconstruction, measurements (testable with Node) |
+| `index.html` | Interface, French / English; computations run in a Web Worker |
+| `scanner.js` | Copy of the [CT simulator](https://github.com/Valentin-Auger-Laboratoire/scanner-tomographie) engine, for the "CT or MRI?" tab |
 | `tests/test.js` | 422 tests |
 
-### Lancer les tests
+## Running the tests
 ```bash
 node tests/test.js
 ```
-- **Bloch contre les formules analytiques**, à 10⁻⁹ près : écho de spin, inversion-récupération, écho de gradient (180 tirages aléatoires), train d'échos, angle d'Ernst.
-- **TI d'annulation** : formule = Bloch ; STIR → T1·ln 2 quand TR ≫ T1.
-- **Isochromats** : somme en e^(−t/T2)·e^(−R2'·t) ; rephasage exact à l'écho de spin.
-- **FFT** contre la transformée directe ; **J1** contre sa représentation intégrale et ses zéros ; **transformée de l'ellipse** contre une intégration numérique.
-- **Patients virtuels** : ellipses bien emboîtées, sans chevauchement, somme des contributions = tissu.
-- **Image** : moyennes mesurées dans les tubes du fantôme de contrôle = Bloch à 2 % près (T1, T1 par inversion, écho de gradient), 7 % en turbo.
-- **Gibbs** : dépassement mesuré entre 8,5 et 9,5 % ; supprimé par Hamming.
-- **Contrastes connus en clinique** : LCR sombre en T1 et clair en T2, éteint en FLAIR ; graisse éteinte en STIR ; hématome sombre en T2*…
-- **Bruit** : mesuré = prévu à 3 % ; lois en √moyennages, épaisseur, √bande passante, matrice.
-- **Déplacement chimique** : mesuré = 224 / bande passante à 0,12 pixel près, dans les deux moteurs ; aucun en phase.
-- **Repliement** en phase à la position prévue, aucun en lecture ; **fantômes de respiration** à N·TR/période pixels (±1).
-- **Fourier partiel**, temps d'examen, plan des lignes du turbo.
-- **Métal** : champ en 1/r³ ; moteur sur grille = moteur exact sans métal ; trou plus grand en écho de gradient ; acier > titane ; bande passante plus large = moins de distorsion.
+- **Bloch against analytical formulas**, within 10⁻⁹: spin echo, inversion recovery, gradient echo (180 random draws), echo train, Ernst angle.
+- **Null TI**: formula = Bloch; STIR → T1·ln 2 when TR ≫ T1.
+- **Isochromats**: sum in e^(−t/T2)·e^(−R2'·t); exact rephasing at the spin echo.
+- **FFT** against the direct transform; **J1** against its integral representation and its zeros; **ellipse transform** against numerical integration.
+- **Virtual patients**: properly nested ellipses, no overlap, sum of contributions = tissue.
+- **Image**: mean values measured in the test phantom's tubes = Bloch within 2 % (T1, T1 inversion, gradient echo), 7 % in turbo.
+- **Gibbs**: measured overshoot between 8.5 and 9.5 %; removed by Hamming.
+- **Clinically known contrasts**: CSF dark in T1 and bright in T2, suppressed in FLAIR; fat suppressed in STIR; haematoma dark in T2*…
+- **Noise**: measured = predicted within 3 %; laws in √averages, thickness, √bandwidth, matrix.
+- **Chemical shift**: measured = 224 / bandwidth within 0.12 pixel, in both engines; none in phase.
+- **Wrap-around** in phase at the predicted position, none in readout; **breathing ghosts** at N·TR/period pixels (±1).
+- **Partial Fourier**, scan time, turbo line ordering.
+- **Metal**: field in 1/r³; grid engine = exact engine without metal; bigger hole in gradient echo; steel > titanium; wider bandwidth = less distortion.
 
-### Limites
-- **Une coupe 2D** : pas de profil de coupe, pas de déplacement hors du plan près du métal.
-- Antenne homogène, impulsions parfaites, pas de diffusion, pas d'imagerie parallèle, pas de flux.
-- La graisse est un seul pic à −3,5 ppm.
-- Dans le moteur sur grille (métal), la décroissance T2* pendant la lecture est négligée.
-- Valeurs de l'œdème et de l'hématome illustratives : un vrai hématome change d'aspect avec son âge.
+## Limitations
+- **A single 2D slice**: no slice profile, no through-plane displacement near metal.
+- Uniform coil, perfect pulses, no diffusion, no parallel imaging, no flow.
+- Fat is a single peak at −3.5 ppm.
+- In the grid engine (metal), T2* decay during readout is neglected.
+- Oedema and haematoma values are illustrative: a real haematoma changes appearance with its age.
 
-### Références
+## References
 - Bloch F. *Nuclear induction.* Phys Rev 70:460-474 (1946).
 - Hahn EL. *Spin echoes.* Phys Rev 80:580-594 (1950).
-- Stanisz GJ et al. *T1, T2 relaxation and magnetization transfer in tissue at 3T.* Magn Reson Med 54:507-512 (2005), valeurs à 1,5 T.
-- Gold GE et al. *Musculoskeletal MRI at 3.0 T: relaxation times and image contrast.* AJR 183:343-351 (2004), valeurs à 1,5 T.
+- Stanisz GJ et al. *T1, T2 relaxation and magnetization transfer in tissue at 3T.* Magn Reson Med 54:507-512 (2005), values at 1.5 T.
+- Gold GE et al. *Musculoskeletal MRI at 3.0 T: relaxation times and image contrast.* AJR 183:343-351 (2004), values at 1.5 T.
 - Schenck JF. *The role of magnetic susceptibility in magnetic resonance imaging.* Med Phys 23:815-850 (1996).
 - Haacke EM et al. *Magnetic Resonance Imaging: Physical Principles and Sequence Design.* Wiley, 1999.
-- Press WH et al. *Numerical Recipes*, approximation de J1.
+- Press WH et al. *Numerical Recipes*, J1 approximation.
 
-### Utiliser en local
-Ouvrir `index.html` dans un navigateur (de préférence via un petit serveur local, par exemple `python3 -m http.server`, pour que le Web Worker se lance ; sinon les calculs se font sur la page).
-
----
-
-## English
-
-### The idea
-An MRI scanner does not take a picture: it **measures a radio signal** and **computes** the image. This simulator rebuilds the whole chain in plain JavaScript, with one rule: **everything displayed is computed from physics, and every computation is checked against a known result.** No artefact is drawn: they appear by themselves when a setting changes, because their cause is simulated.
-
-### What is simulated
-- **Bloch equations solved exactly** to steady state: spin echo, turbo spin echo (CPMG), spoiled gradient echo, inversion recovery (FLAIR, STIR, T1 inversion). T2* from a Lorentzian spread of spin packets.
-- **Exact k-space**: ellipse phantoms with an analytical Fourier transform (Bessel J1); T2* decay and fat frequency (−3.5 ppm) during readout; each turbo line at its own echo; ×2 readout oversampling.
-- **Reconstruction** by hand-written 2D FFT, partial Fourier (zeros or Hermitian symmetry), optional Hamming filter.
-- **Noise and scan time** following the standard laws.
-- **Artefacts from their causes**: wrap-around, chemical shift, opposed phase, motion ghosts, Gibbs ringing, metal (field of a magnetised sphere, fine-grid engine).
-- **CT or MRI?** tab: the same patient through the [CT simulator](https://github.com/Valentin-Auger-Laboratoire/scanner-tomographie) and through MRI in T1, T2 and FLAIR.
-
-### Tests
-```bash
-node tests/test.js
-```
-422 tests, including:
-- Bloch against analytical formulas (10⁻⁹);
-- FFT, J1 and the ellipse transform;
-- measured tube values against Bloch (2 %);
-- Gibbs ≈ 9 %;
-- noise laws;
-- chemical shift (0.12 px);
-- wrap-around;
-- motion ghosts at N·TR/period;
-- partial Fourier;
-- metal, fine grid against the exact engine.
-
-### Limits
-- 2D slice, uniform coil, perfect pulses.
-- No diffusion, parallel imaging or flow; single fat peak.
-- Oedema and haematoma values are illustrative.
-- Teaching tool, not medical imaging software.
+## Running locally
+Open `index.html` in a browser (preferably through a small local server, for example `python3 -m http.server`, so that the Web Worker starts; otherwise the computations run on the page).
 
 ---
 
